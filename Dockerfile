@@ -23,4 +23,5 @@ COPY --from=build /venv /venv
 COPY data data
 RUN useradd --uid 10001 --no-create-home app
 USER 10001
-CMD ["python", "-m", "ticketrouter", "evaluate"]
+EXPOSE 8000
+CMD ["uvicorn", "ticketrouter.api:app", "--host", "0.0.0.0", "--port", "8000", "--no-access-log"]

@@ -1,0 +1,10 @@
+apiVersion: v1
+kind: Service
+metadata:
+  name: ticketrouter
+spec:
+  selector:
+    app: ticketrouter
+  ports:
+    - port: 80
+      targetPort: http

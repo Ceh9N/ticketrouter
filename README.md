@@ -5,8 +5,8 @@ delivery, returns or billing. It compares simple keyword rules with a machine
 learning model on the same data. Tickets the model is unsure about will go to a
 person.
 
-> In progress. The data set, the keyword rules and the model are done. The
-> API and the interface come next.
+> In progress. The data set, the rules, the model and the API are done. The
+> interface comes next.
 
 ## Results
 
@@ -45,6 +45,31 @@ but leave a quarter of tickets without a queue, mostly delivery and product
 questions. There the model does better. The next phase uses the model's
 confidence to send unsure tickets to a person.
 
+## Routing with a person in the loop
+
+The API sends a ticket straight to a queue only when it is sure enough. Every
+other ticket waits in a review list until a person picks the queue.
+
+Three policies were tried on the validation split:
+
+| Policy | Ticket goes to a queue when | Validation: routed | Validation: right | Test: routed | Test: right |
+| --- | --- | ---: | ---: | ---: | ---: |
+| model | the model's confidence is at least 0.50 | 31.8% | 96.3% | 15.5% | 93.5% |
+| rules_first | a rule matches, or else the model is confident | 99.2% | 91.4% | 83.3% | 92.8% |
+| **agree** | rules and model name the same queue, or the model's confidence is at least 0.45 | **79.3%** | **95.6%** | **55.2%** | **87.3%** |
+
+The aim was to route as many tickets as possible while at least 95% of routed
+tickets land in the right queue. On validation only `agree` achieved that with
+a useful share, so the API uses it.
+
+**On test the aim was missed:** 87.3% of routed tickets were right, and only
+55% were routed. Like the scores above, a promise measured on familiar wording
+does not hold for new wording. In real use, the decisions people make in the
+review list show how well routing works and give new training data.
+
+The 95% aim is a business choice, not a fact. It can be changed with
+`TICKETROUTER_TARGET_ACCURACY` before running the comparison.
+
 **Macro-F1** is the average F1 over the six queues, so a small queue counts as
 much as a large one. All numbers, the settings that were tried and the errors
 of each approach are in [docs/RESULTS.md](docs/RESULTS.md).
@@ -63,20 +88,59 @@ delivery. A ticket goes to the queue with the most matching phrases. A tie goes
 to the queue listed first, and a ticket without any match gets no queue. The
 phrases are in `src/ticketrouter/rules.py`.
 
+## API
+
+| Method and path | What it does |
+| --- | --- |
+| `POST /api/tickets` | Routes a ticket. Body: `{"text": "..."}`, 1 to 2,000 characters |
+| `GET /api/tickets/{id}` | One ticket with its decision |
+| `GET /api/review?limit=50` | Tickets waiting for a person, oldest first, and how many wait |
+| `POST /api/tickets/{id}/review` | A person picks the queue. Body: `{"queue": "billing"}` |
+| `GET /api/settings` | Queues, policy and threshold in use |
+
+A routed ticket:
+
+```json
+{
+  "id": 1,
+  "status": "routed",
+  "queue": "delivery",
+  "model_queue": "delivery",
+  "rule_queue": "delivery",
+  "confidence": 0.9154,
+  "reason": "The rules and the model agree"
+}
+```
+
+A ticket that waits has `"status": "review"` and `"queue": null`. After a
+person decides, the status is `reviewed`. Only a waiting ticket can be decided:
+when two people decide at once, one gets `409`.
+
+Errors look like `{"code": "invalid_input", "detail": "...", "field": "text"}`.
+Interactive documentation is at `/docs`.
+
+The model is trained when the API starts. It takes a few seconds and needs
+only `data/tickets.csv`.
+
+| Variable | Default | Meaning |
+| --- | --- | --- |
+| `DATABASE_URL` | SQLite file `ticketrouter.db` | Where tickets are stored |
+| `TICKETROUTER_POLICY` | `agree` | `model`, `rules_first` or `agree` |
+| `TICKETROUTER_THRESHOLD` | `0.45` | Minimum model confidence |
+
 ## Run with Docker
 
 ```bash
-docker compose run --build --rm app
+docker compose up --build
 ```
 
-This prints the scores of the keyword rules on validation. For the full
-comparison:
+Open http://localhost:8083/docs. Python is not needed on your computer.
+
+To print the full comparison, which trains eight models in a few seconds:
 
 ```bash
 docker compose run --build --rm app python -m ticketrouter compare
-```
-
-It trains eight models, so it takes a few seconds. Python is not needed on your
+``` Python is not needed on your
 computer.
 
 ## Run on Kubernetes
@@ -88,12 +152,16 @@ Requires Docker, kind and kubectl.
 ```
 
 The script creates a local cluster named `portfolio` if needed, builds the
-image and runs a job that checks the data and prints the comparison. Read the
-result again with:
+image, starts PostgreSQL, creates the tables and deploys two API replicas.
+Then:
 
 ```bash
-kubectl --context kind-portfolio -n ticketrouter logs job/ticketrouter-evaluate
+kubectl --context kind-portfolio -n ticketrouter port-forward service/ticketrouter 8083:80
 ```
+
+Open http://localhost:8083/docs. Stop the Docker version first, because both
+use this port. The database password is generated on first deploy and never
+stored in the repository.
 
 To remove it:
 
@@ -111,6 +179,7 @@ uv run python -m ticketrouter evaluate --split validation
 uv run python -m ticketrouter generate   # rebuild data/tickets.csv
 uv run python -m ticketrouter check      # confirm the file matches the generator
 uv run python -m ticketrouter compare --write docs/RESULTS.md
+uv run uvicorn ticketrouter.api:app --reload   # API on port 8000, SQLite
 ```
 
 ## Tests
@@ -122,7 +191,9 @@ docker compose --profile test run --build --rm test
 The tests check that the data file matches the generator, that no template or
 text appears in two splits, the class sizes, the rules, the macro-F1
 calculation against values worked out by hand, that choosing the model
-settings never reads the test split, and that docs/RESULTS.md is current.
+settings never reads the test split, that docs/RESULTS.md is current, each
+routing policy, and the API. In Docker they run against PostgreSQL, including
+two people deciding the same ticket at once.
 
 ## Project layout
 
@@ -132,17 +203,30 @@ src/ticketrouter/generate.py    Builds the data set from a fixed seed
 src/ticketrouter/rules.py       Keyword rules, the baseline
 src/ticketrouter/evaluate.py    Macro-F1, per-queue scores, confusion table
 src/ticketrouter/model.py       TF-IDF and logistic regression, choice of settings
+src/ticketrouter/routing.py     Policies, confidence threshold, calibration
 src/ticketrouter/compare.py     The final comparison on test
+src/ticketrouter/api.py         FastAPI app
+src/ticketrouter/db.py          Ticket table and its checks
 src/ticketrouter/__main__.py    Command line
 data/tickets.csv                The data set
 docs/DATA.md                    Queues, labelling rules, split, limits
 docs/RESULTS.md                 Full comparison, written by the compare command
-k8s/                            Kubernetes job and local-up.sh
+k8s/                            Kubernetes manifests and local-up.sh
 ```
 
 ## Tech stack
 
 - Python 3.13, uv
 - scikit-learn: TF-IDF, logistic regression and the scores
+- FastAPI, SQLAlchemy, PostgreSQL 17
 - pytest and Ruff
 - Docker and Kubernetes (kind)
+
+## Known limits
+
+- **No sign-in.** Anyone who can reach the API can read and decide tickets.
+- **Ticket text is stored as sent.** Real tickets contain personal data and
+  would need a retention period. Use made-up text only.
+- **Decisions do not retrain the model.** They are stored and could be used for
+  that later.
+- **Tables are created, not migrated.** A schema change needs a migration tool.

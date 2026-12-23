@@ -1,6 +1,38 @@
+# Local use only. The databases accept any password and publish no ports.
 services:
+  db:
+    image: postgres:17-alpine
+    environment: &db
+      POSTGRES_DB: ticketrouter
+      POSTGRES_USER: ticketrouter
+      POSTGRES_HOST_AUTH_METHOD: trust
+    volumes: [db:/var/lib/postgresql/data]
+    healthcheck: &ready
+      test: [CMD, pg_isready, -h, 127.0.0.1, -U, ticketrouter]
+      interval: 1s
+      timeout: 3s
+      retries: 30
+
   app:
     build: {context: ., target: app}
+    depends_on: {db: {condition: service_healthy}}
+    environment:
+      DATABASE_URL: postgresql+psycopg://ticketrouter@db/ticketrouter
+    ports: ["127.0.0.1:8083:8000"]
+
+  test-db:
+    image: postgres:17-alpine
+    profiles: [test]
+    environment: {<<: *db, POSTGRES_DB: ticketrouter_test}
+    tmpfs: [/var/lib/postgresql/data]
+    healthcheck: *ready
+
   test:
     build: {context: ., target: test}
     profiles: [test]
+    depends_on: {test-db: {condition: service_healthy}}
+    environment:
+      TEST_DATABASE_URL: postgresql+psycopg://ticketrouter@test-db/ticketrouter_test
+
+volumes:
+  db:
