@@ -42,4 +42,4 @@ fi
 
 echo "Open the API with:"
 echo "  kubectl --context kind-$cluster -n ticketrouter port-forward service/ticketrouter 8083:80"
-echo "Then http://localhost:8083/docs"
+echo "Then http://localhost:8083/"

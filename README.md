@@ -5,8 +5,8 @@ delivery, returns or billing. It compares simple keyword rules with a machine
 learning model on the same data. Tickets the model is unsure about will go to a
 person.
 
-> In progress. The data set, the rules, the model and the API are done. The
-> interface comes next.
+> In progress. Everything works. A final quality report and screenshots come
+> next.
 
 ## Results
 
@@ -88,6 +88,19 @@ delivery. A ticket goes to the queue with the most matching phrases. A tie goes
 to the queue listed first, and a ticket without any match gets no queue. The
 phrases are in `src/ticketrouter/rules.py`.
 
+## Web pages
+
+Open the app in a browser to route a ticket by hand, see why it went where it
+did, and decide the tickets that wait. The pages work on a phone and need no
+JavaScript. The design is described in [docs/DESIGN.md](docs/DESIGN.md).
+
+| Page | What it shows |
+| --- | --- |
+| `/` | A form for a message, four examples, the six queues and the latest tickets |
+| `/tickets/{id}` | The queue, the reason, the rules' and the model's answer and the confidence |
+| `/review` | Tickets waiting for a person, each with a choice of queue |
+| `/tickets` | All tickets, filtered by status |
+
 ## API
 
 | Method and path | What it does |
@@ -134,7 +147,8 @@ only `data/tickets.csv`.
 docker compose up --build
 ```
 
-Open http://localhost:8083/docs. Python is not needed on your computer.
+Open http://localhost:8083/ for the pages or http://localhost:8083/docs for
+the API. Python is not needed on your computer.
 
 To print the full comparison, which trains eight models in a few seconds:
 
@@ -159,7 +173,7 @@ Then:
 kubectl --context kind-portfolio -n ticketrouter port-forward service/ticketrouter 8083:80
 ```
 
-Open http://localhost:8083/docs. Stop the Docker version first, because both
+Open http://localhost:8083/. Stop the Docker version first, because both
 use this port. The database password is generated on first deploy and never
 stored in the repository.
 
@@ -193,7 +207,8 @@ text appears in two splits, the class sizes, the rules, the macro-F1
 calculation against values worked out by hand, that choosing the model
 settings never reads the test split, that docs/RESULTS.md is current, each
 routing policy, and the API. In Docker they run against PostgreSQL, including
-two people deciding the same ticket at once.
+two people deciding the same ticket at once, and every page with its empty
+and error states.
 
 ## Project layout
 
@@ -205,12 +220,17 @@ src/ticketrouter/evaluate.py    Macro-F1, per-queue scores, confusion table
 src/ticketrouter/model.py       TF-IDF and logistic regression, choice of settings
 src/ticketrouter/routing.py     Policies, confidence threshold, calibration
 src/ticketrouter/compare.py     The final comparison on test
-src/ticketrouter/api.py         FastAPI app
+src/ticketrouter/api.py         FastAPI app and the JSON API
+src/ticketrouter/web.py         Web pages
+src/ticketrouter/service.py     Creating, listing and deciding tickets, used by both
+src/ticketrouter/templates/     Page templates
+src/ticketrouter/static/        Styles and icon
 src/ticketrouter/db.py          Ticket table and its checks
 src/ticketrouter/__main__.py    Command line
 data/tickets.csv                The data set
 docs/DATA.md                    Queues, labelling rules, split, limits
 docs/RESULTS.md                 Full comparison, written by the compare command
+docs/DESIGN.md                  Colours, layout, states and accessibility
 k8s/                            Kubernetes manifests and local-up.sh
 ```
 
@@ -219,6 +239,7 @@ k8s/                            Kubernetes manifests and local-up.sh
 - Python 3.13, uv
 - scikit-learn: TF-IDF, logistic regression and the scores
 - FastAPI, SQLAlchemy, PostgreSQL 17
+- Jinja templates and plain CSS, no JavaScript
 - pytest and Ruff
 - Docker and Kubernetes (kind)
 
