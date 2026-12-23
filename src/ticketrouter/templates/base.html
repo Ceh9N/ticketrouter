@@ -1,0 +1,29 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{% block title %}{% endblock %} · TicketRouter</title>
+  <link rel="icon" href="{{ url_for('static', path='icon.svg') }}" type="image/svg+xml">
+  <link rel="stylesheet" href="{{ url_for('static', path='app.css') }}">
+</head>
+<body>
+<a class="skip" href="#main">Skip to content</a>
+<header class="bar">
+  <div class="wrap bar-inner">
+    <a class="brand" href="/"><img src="{{ url_for('static', path='icon.svg') }}" alt="" width="28" height="28">TicketRouter</a>
+    <nav aria-label="Main">
+      <a href="/" {% if nav == 'route' %}aria-current="page"{% endif %}>Route</a>
+      <a href="/review" {% if nav == 'review' %}aria-current="page"{% endif %}>Review{% if waiting %} <span class="count">{{ waiting }}<span class="hidden"> waiting</span></span>{% endif %}</a>
+      <a href="/tickets" {% if nav == 'tickets' %}aria-current="page"{% endif %}>All tickets</a>
+    </nav>
+  </div>
+</header>
+<main id="main" class="wrap" tabindex="-1">
+{% block main %}{% endblock %}
+</main>
+<footer class="wrap foot">
+  <p>Demo with made-up tickets. Policy <code>{{ router.policy }}</code>, threshold {{ '%.2f' % router.threshold }}. <a href="/docs">API</a></p>
+</footer>
+</body>
+</html>

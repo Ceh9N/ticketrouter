@@ -1,0 +1,37 @@
+{% extends "base.html" %}
+{% from "_macros.html" import queue_tag, confidence, decide_form %}
+{% block title %}{% if error %}Error: {% endif %}Ticket #{{ ticket.id }}{% endblock %}
+{% block main %}
+<p class="back"><a href="/tickets">All tickets</a></p>
+{% if notice %}<p class="notice" role="status">{{ notice }}</p>{% endif %}
+<article class="panel outcome {{ 'is-waiting' if ticket.status == 'review' else 'is-routed' }}">
+  <p class="meta">Ticket #{{ ticket.id }} · {{ ticket.created_at|when }}</p>
+  {% if ticket.status == 'review' %}
+    <h1>Waiting for a person</h1>
+  {% elif ticket.status == 'reviewed' %}
+    <h1>Sent to {{ queue_tag(ticket.queue) }} <span class="by">by a person</span></h1>
+  {% else %}
+    <h1>Sent to {{ queue_tag(ticket.queue) }}</h1>
+  {% endif %}
+  <p class="reason">{{ ticket.reason }}.</p>
+  <blockquote class="message">{{ ticket.text }}</blockquote>
+  {% if ticket.reviewed_at %}<p class="meta">Decided {{ ticket.reviewed_at|when }}</p>{% endif %}
+</article>
+
+<section class="panel">
+  <h2>How it was decided</h2>
+  <dl class="facts">
+    <div><dt>Keyword rules</dt><dd>{% if ticket.rule_queue %}{{ queue_tag(ticket.rule_queue) }}{% else %}No rule matched{% endif %}</dd></div>
+    <div><dt>Model</dt><dd>{{ queue_tag(ticket.model_queue) }}</dd></div>
+  </dl>
+  {{ confidence(ticket.confidence, router.threshold) }}
+</section>
+
+{% if ticket.status == 'review' %}
+<section class="panel">
+  <h2>Decide</h2>
+  {% if error %}<p class="error" role="alert">{{ error }}</p>{% endif %}
+  {{ decide_form(ticket) }}
+</section>
+{% endif %}
+{% endblock %}

@@ -1,0 +1,39 @@
+{% extends "base.html" %}
+{% from "_macros.html" import ticket_rows %}
+{% set nav = 'route' %}
+{% block title %}{% if error %}Error: {% endif %}Route a ticket{% endblock %}
+{% block main %}
+<div class="split">
+  <section class="panel lead">
+    <h1>Route a ticket</h1>
+    <p class="intro">Paste a customer message. Clear ones go straight to a queue, unclear ones wait for a person.</p>
+    <form method="post" action="/route" novalidate>
+      <label for="text">Customer message</label>
+      <textarea id="text" name="text" rows="6" maxlength="{{ MAX_TEXT }}" aria-describedby="text-hint{% if error %} text-error{% endif %}" {% if error %}aria-invalid="true" autofocus{% endif %}>{{ text }}</textarea>
+      <p class="hint" id="text-hint">English, up to {{ '{:,}'.format(MAX_TEXT) }} characters.</p>
+      {% if error %}<p class="error" id="text-error" role="alert">{{ error }}</p>{% endif %}
+      <button>Route ticket</button>
+    </form>
+    <h2 class="small">Try an example</h2>
+    <ul class="examples">
+      {% for e in examples %}<li><a href="/?example={{ loop.index }}#text">{{ e }}</a></li>{% endfor %}
+    </ul>
+  </section>
+  <section class="panel">
+    <h2>The six queues</h2>
+    <dl class="queues">
+      {% for key, (label, hint) in QUEUES.items() %}
+      <div><dt><span class="tag q-{{ key }}">{{ label }}</span></dt><dd>{{ hint }}</dd></div>
+      {% endfor %}
+    </dl>
+  </section>
+</div>
+<section class="recent">
+  <div class="heading"><h2>Latest tickets</h2>{% if recent %}<a href="/tickets">All tickets</a>{% endif %}</div>
+  {% if recent %}
+    {{ ticket_rows(recent) }}
+  {% else %}
+    <p class="empty">No tickets yet. Route the first one above.</p>
+  {% endif %}
+</section>
+{% endblock %}

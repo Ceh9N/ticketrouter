@@ -1,0 +1,29 @@
+{% extends "base.html" %}
+{% from "_macros.html" import ticket_rows %}
+{% set nav = 'tickets' %}
+{% block title %}All tickets{% endblock %}
+{% block main %}
+<div class="heading"><h1>All tickets</h1></div>
+<nav class="filters" aria-label="Filter by status">
+  <a href="/tickets" {% if not current %}aria-current="page"{% endif %}>All <span>{{ counts.values()|sum }}</span></a>
+  {% for key, label in STATUS_LABELS.items() %}
+  <a href="/tickets?status={{ key }}" {% if current == key %}aria-current="page"{% endif %}>{{ label }} <span>{{ counts[key] }}</span></a>
+  {% endfor %}
+</nav>
+{% if tickets %}
+  {{ ticket_rows(tickets) }}
+  {% if pages > 1 %}
+  <nav class="pages" aria-label="Pages">
+    {% if number > 1 %}<a class="button second" href="?{% if current %}status={{ current }}&amp;{% endif %}page={{ number - 1 }}">Newer</a>{% endif %}
+    <span>Page {{ number }} of {{ pages }}</span>
+    {% if number < pages %}<a class="button second" href="?{% if current %}status={{ current }}&amp;{% endif %}page={{ number + 1 }}">Older</a>{% endif %}
+  </nav>
+  {% endif %}
+{% else %}
+  <div class="panel empty-state">
+    <h2>{{ 'No tickets yet' if not current else 'None with this status' }}</h2>
+    <p>{{ 'Routed tickets appear here.' if not current else 'Try another filter.' }}</p>
+    {% if not current %}<a class="button" href="/">Route a ticket</a>{% endif %}
+  </div>
+{% endif %}
+{% endblock %}

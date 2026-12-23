@@ -1,0 +1,9 @@
+{% extends "base.html" %}
+{% block title %}{{ title }}{% endblock %}
+{% block main %}
+<div class="panel empty-state">
+  <h1>{{ title }}</h1>
+  <p>{% if problem.status == 404 %}The address may be wrong, or the ticket does not exist.{% elif problem.status >= 500 %}The problem is on our side. Please try again in a moment.{% else %}{{ problem.detail }}{% endif %}</p>
+  <a class="button" href="/">Route a ticket</a>
+</div>
+{% endblock %}

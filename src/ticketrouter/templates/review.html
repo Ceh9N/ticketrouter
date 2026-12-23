@@ -1,0 +1,31 @@
+{% extends "base.html" %}
+{% from "_macros.html" import queue_tag, confidence, decide_form %}
+{% set nav = 'review' %}
+{% block title %}Review{% endblock %}
+{% block main %}
+<div class="heading">
+  <h1>Review</h1>
+  <p>{{ total }} {{ 'ticket waits' if total == 1 else 'tickets wait' }} for a person. Oldest first.</p>
+</div>
+{% if decided %}
+  <p class="notice" role="status">Ticket <a href="/tickets/{{ decided.id }}">#{{ decided.id }}</a> sent to {{ queue_tag(decided.queue) }}.</p>
+{% endif %}
+{% if not tickets %}
+  <div class="panel empty-state">
+    <h2>Nothing waits</h2>
+    <p>Every ticket has a queue. Unclear tickets appear here when they come in.</p>
+    <a class="button" href="/">Route a ticket</a>
+  </div>
+{% else %}
+  {% for t in tickets %}
+  <article class="panel card" aria-labelledby="t{{ t.id }}">
+    <p class="meta" id="t{{ t.id }}"><a href="/tickets/{{ t.id }}">Ticket #{{ t.id }}</a> · {{ t.created_at|when }}</p>
+    <blockquote class="message">{{ t.text }}</blockquote>
+    <p class="reason">{{ t.reason }}.</p>
+    {{ confidence(t.confidence, router.threshold) }}
+    {{ decide_form(t, 'review') }}
+  </article>
+  {% endfor %}
+  {% if total > tickets|length %}<p class="more">{{ total - tickets|length }} more after these.</p>{% endif %}
+{% endif %}
+{% endblock %}
