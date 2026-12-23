@@ -1,0 +1,6 @@
+services:
+  app:
+    build: {context: ., target: app}
+  test:
+    build: {context: ., target: test}
+    profiles: [test]

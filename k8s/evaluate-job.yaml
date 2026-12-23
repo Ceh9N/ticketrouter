@@ -1,0 +1,31 @@
+# Confirms the data set and scores the keyword rules. Read the result with
+# kubectl logs. A web API replaces this job in a later phase.
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: ticketrouter-evaluate
+spec:
+  backoffLimit: 0
+  ttlSecondsAfterFinished: 86400
+  template:
+    spec:
+      restartPolicy: Never
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: evaluate
+          image: ticketrouter:local
+          imagePullPolicy: IfNotPresent
+          command: [sh, -c, python -m ticketrouter check && python -m ticketrouter evaluate]
+          resources:
+            requests: {cpu: 100m, memory: 128Mi}
+            limits: {memory: 512Mi}
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: [ALL]
