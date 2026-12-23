@@ -1,0 +1,23 @@
+[project]
+name = "ticketrouter"
+version = "0.1.0"
+description = "Routes customer support tickets to the right queue"
+readme = "README.md"
+requires-python = ">=3.13"
+dependencies = ["scikit-learn>=1.7"]
+
+[dependency-groups]
+dev = ["pytest>=8", "ruff>=0.8"]
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.ruff]
+line-length = 120
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "B", "UP", "SIM"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
