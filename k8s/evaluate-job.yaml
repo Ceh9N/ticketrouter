@@ -1,5 +1,5 @@
-# Confirms the data set and scores the keyword rules. Read the result with
-# kubectl logs. A web API replaces this job in a later phase.
+# Confirms the data set and compares the keyword rules with the model on
+# test. Read the result with kubectl logs. An API replaces this job later.
 apiVersion: batch/v1
 kind: Job
 metadata:
@@ -20,12 +20,19 @@ spec:
         - name: evaluate
           image: ticketrouter:local
           imagePullPolicy: IfNotPresent
-          command: [sh, -c, python -m ticketrouter check && python -m ticketrouter evaluate]
+          command: [sh, -c, python -m ticketrouter check && python -m ticketrouter compare]
           resources:
             requests: {cpu: 100m, memory: 128Mi}
-            limits: {memory: 512Mi}
+            limits: {memory: 1Gi}
           securityContext:
             allowPrivilegeEscalation: false
             readOnlyRootFilesystem: true
             capabilities:
               drop: [ALL]
+          # Training in parallel needs a writable temporary folder.
+          volumeMounts:
+            - name: tmp
+              mountPath: /tmp
+      volumes:
+        - name: tmp
+          emptyDir: {}

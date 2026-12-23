@@ -18,7 +18,11 @@ kube+=(-n ticketrouter)
 
 "${kube[@]}" delete job ticketrouter-evaluate --ignore-not-found
 "${kube[@]}" apply -f k8s/evaluate-job.yaml
-ok=0
-"${kube[@]}" wait --for=condition=complete job/ticketrouter-evaluate --timeout=120s || ok=$?
+# Stop waiting as soon as the job succeeds or fails.
+for _ in $(seq 150); do
+  state=$("${kube[@]}" get job ticketrouter-evaluate -o jsonpath='{.status.succeeded}/{.status.failed}')
+  [[ "$state" == 1/* || "$state" == */1 ]] && break
+  sleep 2
+done
 "${kube[@]}" logs job/ticketrouter-evaluate
-exit "$ok"
+[[ "$state" == 1/* ]]
