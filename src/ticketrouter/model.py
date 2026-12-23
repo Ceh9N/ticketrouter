@@ -30,6 +30,10 @@ class Settings:
         return f"{self.features}, alpha {self.alpha:g}"
 
 
+# Chosen by `python -m ticketrouter compare` on the validation split.
+# A test fails if a new comparison picks something else.
+CHOSEN = Settings("characters", 1)
+
 GRID = [Settings(features, alpha) for features in ("words", "characters") for alpha in (1, 0.3, 0.1, 0.03)]
 
 

@@ -18,6 +18,21 @@ Written by `python -m ticketrouter compare`. Do not edit by hand.
 
 The model uses characters, alpha 1, trained on train and validation together.
 
+## Routing with a confidence threshold
+
+A ticket goes straight to a queue only when the router is sure enough.
+Otherwise it waits for a person. Each policy and threshold was tried on
+validation. The aim: route as many tickets as possible while at least 95%
+of routed tickets land in the right queue.
+
+| Policy | Threshold | Validation: routed | Validation: right | Test: routed | Test: right |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| model | 0.50 | 31.8% | 96.3% | 15.5% | 93.5% |
+| rules_first | 0.35 | 99.2% | 91.4% | 83.3% | 92.8% |
+| agree (chosen) | 0.45 | 79.3% | 95.6% | 55.2% | 87.3% |
+
+A policy that never reaches the aim is shown at its most accurate threshold.
+
 ## Choosing the model settings
 
 Each setting was trained on train and scored on validation. The test split

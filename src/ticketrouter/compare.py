@@ -5,7 +5,7 @@ from __future__ import annotations
 from collections.abc import Sequence
 from dataclasses import dataclass
 
-from ticketrouter import model, rules
+from ticketrouter import model, routing, rules
 from ticketrouter.categories import CATEGORIES
 from ticketrouter.evaluate import NO_QUEUE, Report, evaluate
 from ticketrouter.generate import Ticket
@@ -20,6 +20,11 @@ class Comparison:
     model_test: Report
     # Test accuracy per template: (template, tickets, rules right, model right).
     per_template: list[tuple[str, int, int, int]]
+    # Routing: for each policy, the best threshold on validation and how it does on test.
+    target: float
+    routing_validation: list[routing.Outcome]
+    routing_test: list[routing.Outcome]
+    routing_chosen: routing.Outcome | None
 
 
 def run(tickets: Sequence[Ticket], grid: Sequence[model.Settings] = model.GRID) -> Comparison:
@@ -39,6 +44,16 @@ def run(tickets: Sequence[Ticket], grid: Sequence[model.Settings] = model.GRID) 
                 sum(p == t.category for t, p in rows),
             )
         )
+    outcomes, routing_chosen = routing.calibrate(tickets)
+    best_per_policy = []
+    for policy in routing.Policy:
+        own = [o for o in outcomes if o.policy is policy]
+        good = [o for o in own if o.meets(routing.TARGET_ACCURACY)]
+        # A policy that never meets the target is shown at its most accurate threshold.
+        best_per_policy.append(
+            max(good, key=lambda o: o.routed) if good else max(own, key=lambda o: (o.accuracy or 0, o.routed))
+        )
+    routing_test = [outcome_on_test(final, o, test) for o in best_per_policy]
     return Comparison(
         tuning=tuning,
         chosen=chosen,
@@ -46,7 +61,19 @@ def run(tickets: Sequence[Ticket], grid: Sequence[model.Settings] = model.GRID) 
         rules_test=evaluate(tickets, "test", rules.predict),
         model_test=evaluate(tickets, "test", model.predictor(final)),
         per_template=per_template,
+        target=routing.TARGET_ACCURACY,
+        routing_validation=best_per_policy,
+        routing_test=routing_test,
+        routing_chosen=routing_chosen,
     )
+
+
+def outcome_on_test(final, chosen: routing.Outcome, test: Sequence[Ticket]) -> routing.Outcome:
+    return routing.outcome(routing.Router(final, chosen.policy, chosen.threshold), test)
+
+
+def _share(value: float | None) -> str:
+    return "–" if value is None else f"{value:.1%}"
 
 
 def _confusion(report: Report) -> list[str]:
@@ -76,6 +103,23 @@ def markdown(c: Comparison) -> str:
     lines += [
         "",
         f"The model uses {c.chosen}, trained on train and validation together.",
+        "",
+        "## Routing with a confidence threshold",
+        "",
+        "A ticket goes straight to a queue only when the router is sure enough.",
+        "Otherwise it waits for a person. Each policy and threshold was tried on",
+        f"validation. The aim: route as many tickets as possible while at least {c.target:.0%}",
+        "of routed tickets land in the right queue.",
+        "",
+        "| Policy | Threshold | Validation: routed | Validation: right | Test: routed | Test: right |",
+        "| --- | ---: | ---: | ---: | ---: | ---: |",
+        *(
+            f"| {v.policy}{' (chosen)' if c.routing_chosen and v == c.routing_chosen else ''} | {v.threshold:.2f} "
+            f"| {_share(v.routed)} | {_share(v.accuracy)} | {_share(t.routed)} | {_share(t.accuracy)} |"
+            for v, t in zip(c.routing_validation, c.routing_test, strict=True)
+        ),
+        "",
+        "A policy that never reaches the aim is shown at its most accurate threshold.",
         "",
         "## Choosing the model settings",
         "",
