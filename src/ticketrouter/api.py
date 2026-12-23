@@ -10,21 +10,21 @@ from contextlib import asynccontextmanager
 from datetime import datetime
 from typing import Annotated, Literal
 
-from fastapi import FastAPI, HTTPException, Query, Request
+from fastapi import FastAPI, Query, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, StringConstraints
-from sqlalchemy import Engine, func, select, text, update
+from sqlalchemy import Engine, text
+from starlette.exceptions import HTTPException
 
-from ticketrouter import db
+from ticketrouter import db, service, web
 from ticketrouter.categories import CATEGORIES
 from ticketrouter.data import load
 from ticketrouter.routing import CHOSEN_POLICY, CHOSEN_THRESHOLD, Policy, Router
+from ticketrouter.service import MAX_TEXT, Problem
 
 Queue = Literal["delivery", "returns", "billing", "account", "product", "technical"]
 assert set(Queue.__args__) == set(CATEGORIES)
-
-MAX_TEXT = 2000
 
 
 class TicketIn(BaseModel):
@@ -60,11 +60,6 @@ class SettingsOut(BaseModel):
     max_text: int
 
 
-class Problem(Exception):
-    def __init__(self, status: int, code: str, detail: str):
-        self.status, self.code, self.detail = status, code, detail
-
-
 def create_app(router: Router | None = None, engine: Engine | None = None) -> FastAPI:
     @asynccontextmanager
     async def lifespan(app: FastAPI):
@@ -82,28 +77,36 @@ def create_app(router: Router | None = None, engine: Engine | None = None) -> Fa
     app = FastAPI(title="TicketRouter", version="0.3.0", lifespan=lifespan)
 
     @app.exception_handler(Problem)
-    async def problem(_: Request, exc: Problem):
-        return JSONResponse({"code": exc.code, "detail": exc.detail}, status_code=exc.status)
+    async def problem(request: Request, exc: Problem):
+        if not request.url.path.startswith("/api/"):
+            return web.problem_page(request, exc)
+        body = {"code": exc.code, "detail": exc.detail} | ({"field": exc.field} if exc.field else {})
+        return JSONResponse(body, status_code=exc.status)
 
     @app.exception_handler(RequestValidationError)
-    async def invalid(_: Request, exc: RequestValidationError):
+    async def invalid(request: Request, exc: RequestValidationError):
         first = exc.errors()[0]
+        if not request.url.path.startswith("/api/"):
+            return web.problem_page(
+                request, Problem(422, "invalid_input", "The address has a value that is not allowed.")
+            )
         field = ".".join(str(part) for part in first["loc"] if part not in ("body", "query", "path"))
         return JSONResponse({"code": "invalid_input", "detail": first["msg"], "field": field}, status_code=422)
 
+    @app.exception_handler(Exception)
+    async def crash(request: Request, exc: Exception):
+        if not request.url.path.startswith("/api/"):
+            return web.problem_page(request, Problem(500, "server_error", "Something went wrong"))
+        return JSONResponse({"code": "server_error", "detail": "Something went wrong"}, status_code=500)
+
     @app.exception_handler(HTTPException)
-    async def http(_: Request, exc: HTTPException):
+    async def http(request: Request, exc: HTTPException):
+        if not request.url.path.startswith("/api/"):
+            return web.problem_page(request, Problem(exc.status_code, "error", str(exc.detail)))
         return JSONResponse(
             {"code": "not_found" if exc.status_code == 404 else "error", "detail": exc.detail},
             status_code=exc.status_code,
         )
-
-    def row(engine: Engine, ticket_id: int):
-        with engine.connect() as conn:
-            found = conn.execute(select(db.tickets).where(db.tickets.c.id == ticket_id)).mappings().first()
-        if found is None:
-            raise Problem(404, "not_found", f"No ticket {ticket_id}")
-        return found
 
     @app.get("/health", include_in_schema=False)
     def health():
@@ -122,49 +125,23 @@ def create_app(router: Router | None = None, engine: Engine | None = None) -> Fa
 
     @app.post("/api/tickets", response_model=TicketOut, status_code=201)
     def create(ticket: TicketIn, request: Request):
-        decision = request.app.state.router.decide(ticket.text)
-        values = {
-            "text": ticket.text,
-            "status": "review" if decision.needs_review else "routed",
-            "queue": decision.queue,
-            "model_queue": decision.model_queue,
-            "rule_queue": decision.rule_queue,
-            "confidence": round(decision.confidence, 4),
-            "reason": decision.reason,
-        }
-        with request.app.state.engine.begin() as conn:
-            new_id = conn.execute(db.tickets.insert().values(values).returning(db.tickets.c.id)).scalar_one()
-        return row(request.app.state.engine, new_id)
+        return service.create(request.app.state.engine, request.app.state.router, ticket.text)
 
     @app.get("/api/tickets/{ticket_id}", response_model=TicketOut)
     def get(ticket_id: int, request: Request):
-        return row(request.app.state.engine, ticket_id)
+        return service.get(request.app.state.engine, ticket_id)
 
     @app.get("/api/review", response_model=ReviewList)
     def waiting(request: Request, limit: Annotated[int, Query(ge=1, le=200)] = 50):
         """Tickets waiting for a person, oldest first."""
-        query = select(db.tickets).where(db.tickets.c.status == "review")
-        with request.app.state.engine.connect() as conn:
-            count = conn.execute(select(func.count()).select_from(query.subquery())).scalar_one()
-            rows = conn.execute(query.order_by(db.tickets.c.id).limit(limit)).mappings().all()
+        count, rows = service.listing(request.app.state.engine, "review", limit, oldest_first=True)
         return ReviewList(waiting=count, tickets=rows)
 
     @app.post("/api/tickets/{ticket_id}/review", response_model=TicketOut)
     def review(ticket_id: int, choice: ReviewIn, request: Request):
-        engine = request.app.state.engine
-        # Only a ticket that is still waiting can be decided, so two people
-        # deciding at once cannot both win.
-        with engine.begin() as conn:
-            changed = conn.execute(
-                update(db.tickets)
-                .where(db.tickets.c.id == ticket_id, db.tickets.c.status == "review")
-                .values(status="reviewed", queue=choice.queue, reviewed_at=func.now())
-            ).rowcount
-        if changed == 0:
-            current = row(engine, ticket_id)
-            raise Problem(409, "not_waiting", f"Ticket {ticket_id} is already {current['status']}")
-        return row(engine, ticket_id)
+        return service.decide(request.app.state.engine, ticket_id, choice.queue)
 
+    web.install(app)
     return app
 
 
