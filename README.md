@@ -5,8 +5,17 @@ delivery, returns or billing. It compares simple keyword rules with a machine
 learning model on the same data. Tickets the model is unsure about will go to a
 person.
 
-> In progress. Everything works. A final quality report and screenshots come
-> next.
+![The home page: a form for a customer message, four example tickets and the six queues with their colours](docs/screenshots/home.png)
+
+<p>
+  <img src="docs/screenshots/review-phone.png" width="260" alt="The review page on a phone: an unclear ticket, the model's 30% confidence against the 45% threshold, and six queues to choose from, with Product questions picked">
+  <img src="docs/screenshots/tickets-phone.png" width="260" alt="All tickets on a phone, filtered by status, each with its queue or an amber Waiting for a person label">
+</p>
+
+![A routed ticket: sent to Delivery because the rules and the model agree, with 94% confidence](docs/screenshots/ticket.png)
+
+What it can and cannot be trusted with is summed up in the
+[quality report](docs/QUALITY.md).
 
 ## Results
 
@@ -38,7 +47,9 @@ which mention receipts, so they got these right.
 
 **Why the numbers are rough.** Test tickets come from only twelve templates. One
 unfamiliar phrasing can sink a queue, for either approach. The rules also fell,
-from 0.913 on validation to 0.784 on test.
+from 0.913 on validation to 0.784 on test. Drawing other templates from the
+test split moves the rules between 0.705 and 0.844 and the model between 0.456
+and 0.715 (95% of resamples). The rules still came out ahead every time.
 
 **They fail in different places.** The rules are strong on billing and returns
 but leave a quarter of tickets without a queue, mostly delivery and product
@@ -154,8 +165,7 @@ To print the full comparison, which trains eight models in a few seconds:
 
 ```bash
 docker compose run --build --rm app python -m ticketrouter compare
-``` Python is not needed on your
-computer.
+```
 
 ## Run on Kubernetes
 
@@ -204,9 +214,9 @@ docker compose --profile test run --build --rm test
 
 The tests check that the data file matches the generator, that no template or
 text appears in two splits, the class sizes, the rules, the macro-F1
-calculation against values worked out by hand, that choosing the model
-settings never reads the test split, that docs/RESULTS.md is current, each
-routing policy, and the API. In Docker they run against PostgreSQL, including
+calculation against values worked out by hand, the resampled ranges, that
+choosing the model settings never reads the test split, that docs/RESULTS.md
+is current, each routing policy, and the API. In Docker they run against PostgreSQL, including
 two people deciding the same ticket at once, and every page with its empty
 and error states.
 
@@ -220,6 +230,7 @@ src/ticketrouter/evaluate.py    Macro-F1, per-queue scores, confusion table
 src/ticketrouter/model.py       TF-IDF and logistic regression, choice of settings
 src/ticketrouter/routing.py     Policies, confidence threshold, calibration
 src/ticketrouter/compare.py     The final comparison on test
+src/ticketrouter/quality.py     How much the test scores could move
 src/ticketrouter/api.py         FastAPI app and the JSON API
 src/ticketrouter/web.py         Web pages
 src/ticketrouter/service.py     Creating, listing and deciding tickets, used by both
@@ -230,7 +241,9 @@ src/ticketrouter/__main__.py    Command line
 data/tickets.csv                The data set
 docs/DATA.md                    Queues, labelling rules, split, limits
 docs/RESULTS.md                 Full comparison, written by the compare command
+docs/QUALITY.md                 Quality report: results, errors, limits, next steps
 docs/DESIGN.md                  Colours, layout, states and accessibility
+docs/screenshots/               Pictures used in this README
 k8s/                            Kubernetes manifests and local-up.sh
 ```
 

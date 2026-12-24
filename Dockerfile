@@ -12,7 +12,7 @@ FROM build AS test
 RUN --mount=type=cache,target=/root/.cache/uv uv sync --locked --no-editable
 COPY data data
 COPY tests tests
-COPY docs/RESULTS.md docs/RESULTS.md
+COPY docs/RESULTS.md docs/QUALITY.md docs/
 ENV PATH=/venv/bin:$PATH
 CMD ["pytest", "-q", "-p", "no:cacheprovider"]
 
