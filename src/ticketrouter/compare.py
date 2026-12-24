@@ -5,7 +5,7 @@ from __future__ import annotations
 from collections.abc import Sequence
 from dataclasses import dataclass
 
-from ticketrouter import model, routing, rules
+from ticketrouter import model, quality, routing, rules
 from ticketrouter.categories import CATEGORIES
 from ticketrouter.evaluate import NO_QUEUE, Report, evaluate
 from ticketrouter.generate import Ticket
@@ -25,6 +25,7 @@ class Comparison:
     routing_validation: list[routing.Outcome]
     routing_test: list[routing.Outcome]
     routing_chosen: routing.Outcome | None
+    uncertainty: quality.Uncertainty
 
 
 def run(tickets: Sequence[Ticket], grid: Sequence[model.Settings] = model.GRID) -> Comparison:
@@ -33,15 +34,16 @@ def run(tickets: Sequence[Ticket], grid: Sequence[model.Settings] = model.GRID) 
     final = model.fit(tickets, chosen, ["train", "validation"])
     test = [t for t in tickets if t.split == "test"]
     by_model = final.predict([t.text for t in test])
+    by_rules = [rules.predict(t.text) for t in test]
     per_template = []
     for template in sorted({t.template for t in test}):
-        rows = [(t, p) for t, p in zip(test, by_model, strict=True) if t.template == template]
+        rows = [(t, r, m) for t, r, m in zip(test, by_rules, by_model, strict=True) if t.template == template]
         per_template.append(
             (
                 template,
                 len(rows),
-                sum(rules.predict(t.text) == t.category for t, _ in rows),
-                sum(p == t.category for t, p in rows),
+                sum(r == t.category for t, r, _ in rows),
+                sum(m == t.category for t, _, m in rows),
             )
         )
     outcomes, routing_chosen = routing.calibrate(tickets)
@@ -65,6 +67,7 @@ def run(tickets: Sequence[Ticket], grid: Sequence[model.Settings] = model.GRID) 
         routing_validation=best_per_policy,
         routing_test=routing_test,
         routing_chosen=routing_chosen,
+        uncertainty=quality.measure(test, by_rules, list(by_model)),
     )
 
 
@@ -85,7 +88,7 @@ def _confusion(report: Report) -> list[str]:
 
 
 def markdown(c: Comparison) -> str:
-    r, m = c.rules_test, c.model_test
+    r, m, u = c.rules_test, c.model_test, c.uncertainty
     lines = [
         "# Results",
         "",
@@ -103,6 +106,22 @@ def markdown(c: Comparison) -> str:
     lines += [
         "",
         f"The model uses {c.chosen}, trained on train and validation together.",
+        "",
+        "## How sure these numbers are",
+        "",
+        "Macro-F1 on other test sets drawn the same way, 95% of 2,000 resamples:",
+        "",
+        "| Resampling | Keyword rules | Model |",
+        "| --- | ---: | ---: |",
+        f"| Single tickets | {u.rules_by_ticket} | {u.model_by_ticket} |",
+        f"| Whole templates | {u.rules_by_template} | {u.model_by_template} |",
+        "",
+        "Test tickets come from twelve templates, and tickets from one template are",
+        "not independent. Resampling single tickets ignores that and looks precise.",
+        "Resampling whole templates asks how the score changes with other wording,",
+        f"and the range is much wider. The rules came out ahead in {u.rules_ahead_by_template:.0%}",
+        "of template resamples. Even this range is too narrow: it can only reuse the",
+        "two templates each queue has, never wording that is not in the test split.",
         "",
         "## Routing with a confidence threshold",
         "",

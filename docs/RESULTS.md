@@ -18,6 +18,22 @@ Written by `python -m ticketrouter compare`. Do not edit by hand.
 
 The model uses characters, alpha 1, trained on train and validation together.
 
+## How sure these numbers are
+
+Macro-F1 on other test sets drawn the same way, 95% of 2,000 resamples:
+
+| Resampling | Keyword rules | Model |
+| --- | ---: | ---: |
+| Single tickets | 0.753 to 0.815 | 0.561 to 0.636 |
+| Whole templates | 0.705 to 0.844 | 0.456 to 0.715 |
+
+Test tickets come from twelve templates, and tickets from one template are
+not independent. Resampling single tickets ignores that and looks precise.
+Resampling whole templates asks how the score changes with other wording,
+and the range is much wider. The rules came out ahead in 100%
+of template resamples. Even this range is too narrow: it can only reuse the
+two templates each queue has, never wording that is not in the test split.
+
 ## Routing with a confidence threshold
 
 A ticket goes straight to a queue only when the router is sure enough.
